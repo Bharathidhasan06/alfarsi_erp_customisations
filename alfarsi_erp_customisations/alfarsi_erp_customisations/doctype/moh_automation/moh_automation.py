@@ -259,12 +259,71 @@
 
 #     return "MOH Automation started in background"
 
-import json
-import requests
+# import json
+# import requests
+# import frappe
+# from frappe.model.document import Document
+
+# MOH_AGENT_URL = "https://intercessional-dryly-roselle.ngrok-free.dev/run"
+
+
+# class MOHAutomation(Document):
+#     pass
+
+# @frappe.whitelist()
+# def get_po_data(purchase_order):
+#     po = frappe.get_doc("Purchase Order", purchase_order)
+#     items = []
+
+#     for row in po.items:
+#         item_doc = frappe.get_doc("Item", row.item_code)
+#         items.append({
+#         "medical_device_item_code": row.item_code,
+#         "item_name": row.item_name,
+#         "medical_device_model": item_doc.custom_medical_device_model or "",
+#         "manufacturer_name": po.supplier
+#     })
+
+
+#     return {
+#         "supplier": po.supplier,
+#         "items": items
+#     }
+
+# def run_moh_automation_job(item):
+#     resp = requests.post(MOH_AGENT_URL, json=item, timeout=1800)
+#     resp.raise_for_status()
+
+#     data = resp.json()
+#     application_number = data["application_number"]
+
+#     frappe.db.set_value(
+#         "Item",
+#         item["medical_device_item_code"],
+#         "custom_moh_application_no",
+#         application_number
+#     )
+#     frappe.db.commit()
+
+# @frappe.whitelist()
+# def automate_moh_registration(selected_items):
+#     selected_items = json.loads(selected_items)
+
+#     for item in selected_items:
+#         frappe.enqueue(
+#             "alfarsi_erp_customisations.alfarsi_erp_customisations.doctype.moh_automation.moh_automation.run_moh_automation_job",
+#             item=item,
+#             queue="long",
+#             timeout=3600
+#         )
+
+#     return "MOH automation sent to PKI agent"
+
 import frappe
+import requests
 from frappe.model.document import Document
 
-MOH_AGENT_URL = "https://intercessional-dryly-roselle.ngrok-free.dev/run"
+NGROK_URL = "https://intercessional-dryly-roselle.ngrok-free.dev/run"
 
 
 class MOHAutomation(Document):
@@ -290,32 +349,42 @@ def get_po_data(purchase_order):
         "items": items
     }
 
-def run_moh_automation_job(item):
-    resp = requests.post(MOH_AGENT_URL, json=item, timeout=1800)
-    resp.raise_for_status()
 
-    data = resp.json()
-    application_number = data["application_number"]
+# User clicks button in ERP
+@frappe.whitelist()
+def trigger_moh(moh_doc):
+    requests.post(
+        NGROK_URL,
+        json={"moh_doc": moh_doc},
+        timeout=20
+    )
+    return "MOH automation started"
+
+
+# PC fetches MOH Automation doc
+@frappe.whitelist()
+def get_moh_doc(moh_doc):
+    doc = frappe.get_doc("MOH Automation", moh_doc)
+    return doc.as_dict()
+
+
+# PC sends back MOH result
+@frappe.whitelist()
+def update_moh_result(moh_doc, item_code, application_no):
+    doc = frappe.get_doc("MOH Automation", moh_doc)
+
+    for row in doc.items:
+        if row.medical_device_item_code == item_code:
+            row.moh_application_no = application_no
+
+    doc.save(ignore_permissions=True)
+    frappe.db.commit()
 
     frappe.db.set_value(
         "Item",
-        item["medical_device_item_code"],
+        item_code,
         "custom_moh_application_no",
-        application_number
+        application_no
     )
-    frappe.db.commit()
 
-@frappe.whitelist()
-def automate_moh_registration(selected_items):
-    selected_items = json.loads(selected_items)
-
-    for item in selected_items:
-        frappe.enqueue(
-            "alfarsi_erp_customisations.alfarsi_erp_customisations.doctype.moh_automation.moh_automation.run_moh_automation_job",
-            item=item,
-            queue="long",
-            timeout=3600
-        )
-
-    return "MOH automation sent to PKI agent"
-
+    return "Saved"
